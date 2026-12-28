@@ -43,6 +43,8 @@ class Out:
     rows: list[tuple[str, str]] = field(default_factory=list)
     template: str = ""
     template_lang: str = ""
+    document: bytes | None = None               # PDF a enviar (kind="document")
+    filename: str = ""
     to: str | None = None                       # None = responder a quien escribió
 
 
@@ -56,6 +58,11 @@ def buttons(body: str, options: list[tuple[str, str]]) -> Out:
 
 def list_menu(body: str, label: str, rows: list[tuple[str, str]]) -> Out:
     return Out("list", body=body, button_label=label, rows=rows)
+
+
+def document(pdf: bytes, filename: str, caption: str, fallback_text: str) -> Out:
+    """PDF como documento de WhatsApp. Si falla la subida, se envía fallback_text."""
+    return Out("document", body=fallback_text, document=pdf, filename=filename, button_label=caption)
 
 
 def verify_signature(raw_body: bytes, header: str | None) -> bool:
@@ -131,6 +138,16 @@ class WhatsAppClient:
                 await self._post(to, {"type": "text", "text": {"body": chunk, "preview_url": True}})
             return
 
+        if out.kind == "document":
+            try:
+                media_id = await self._upload_pdf(out.document, out.filename)
+                await self._post(to, {"type": "document", "document": {
+                    "id": media_id, "filename": out.filename, "caption": out.button_label[:1024]}})
+            except Exception:
+                log.exception("No se pudo enviar el PDF; se envía la guía como texto")
+                await self.send(to, text(out.body))
+            return
+
         if out.kind == "template":
             await self._post(to, {
                 "type": "template",
@@ -168,6 +185,18 @@ class WhatsAppClient:
             raise ValueError(f"Tipo de mensaje desconocido: {out.kind}")
 
         await self._post(to, {"type": "interactive", "interactive": interactive})
+
+    async def _upload_pdf(self, data: bytes, filename: str) -> str:
+        """Sube el PDF a WhatsApp y devuelve su media_id (no se guarda en el servidor)."""
+        r = await self._http.post(
+            self._url.rsplit("/messages", 1)[0] + "/media",
+            data={"messaging_product": "whatsapp", "type": "application/pdf"},
+            files={"file": (filename, data, "application/pdf")},
+        )
+        if r.status_code >= 400:
+            log.error("WhatsApp media %s: %s", r.status_code, r.text[:500])
+            r.raise_for_status()
+        return r.json()["id"]
 
     async def aclose(self) -> None:
         await self._http.aclose()

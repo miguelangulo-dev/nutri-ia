@@ -13,6 +13,7 @@ Orden del flujo:
   Check-in semanal
 """
 import uuid
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,7 +25,8 @@ from config import get_settings
 from feature_flags import b2b_enabled
 from messages import t
 from models import ActivityLevel, ConsentType, Goal, GuidePlan, HealthProfile, Language, Sex, User
-from nutrition import bmi, item_title, menu_items, render
+from nutrition import bmi, item_title, menu_items
+from pdf_guide import guide_out
 from payments import expire_pending_guide_links, guide_checkout_url, load_plan
 from states import S, parse_number
 from whatsapp import Inbound, Out, buttons, list_menu, text
@@ -151,18 +153,41 @@ async def _cancel(session: AsyncSession, user: User, lang: str) -> list[Out]:
     if st == S.AWAITING_PAYMENT:
         await expire_pending_guide_links(session, user)
 
+    await _reset_flow(session, user)
+    log_event(session, "flow.cancelled", user.id, from_state=st)
+    return [text(t("cancelled", lang))] + ask(S.LANG, lang)
+
+
+async def _reset_flow(session: AsyncSession, user: User) -> None:
+    """Borra lo capturado y vuelve a la elección de idioma. Las guías ya pagadas,
+    los pagos y la auditoría se conservan."""
     profile = await session.scalar(
         select(HealthProfile).where(HealthProfile.user_id == user.id).with_for_update()
     )
     if profile is not None:
-        # Minimización de datos: se descarta lo capturado en el flujo abandonado
+        # Minimización de datos: se descarta lo capturado en el flujo anterior
         profile.age = profile.sex = profile.activity_level = profile.goal = None
         profile.weight_kg = profile.height_cm = profile.waist_cm = None
         profile.food_choices = {}
     user.alias = None
     user.state = S.LANG
-    log_event(session, "flow.cancelled", user.id, from_state=st)
-    return [text(t("cancelled", lang))] + ask(S.LANG, lang)
+
+
+GUIDE_WORDS = {"guia", "guía", "guide"}
+NEW_GUIDE_WORDS = {"nueva guia", "nueva guía", "new guide"}
+WEIGHT_PREFIXES = ("peso", "weight")
+
+
+async def _send_guide(session: AsyncSession, user: User, lang: str) -> list[Out]:
+    """Reenvía la guía vigente en PDF."""
+    plan_row = await session.scalar(
+        select(GuidePlan).where(GuidePlan.user_id == user.id)
+        .order_by(GuidePlan.created_at.desc()).limit(1)
+    )
+    if not plan_row:
+        return [text(t("active_status", lang, weeks=get_settings().followup_weeks))]
+    return [guide_out(load_plan(plan_row.plan), lang, user.alias, get_settings().followup_weeks,
+                      plan_row.created_at.date())]
 
 
 def _block(session: AsyncSession, user: User, reason: str) -> None:
@@ -358,21 +383,25 @@ async def handle(session: AsyncSession, user: User, inb: Inbound) -> list[Out]:
         url = await guide_checkout_url(session, user)
         return [text(t("awaiting_payment", lang, url=url))]
 
-    if st == S.ACTIVE:
-        if low in ("guia", "guía", "guide"):
-            plan_row = await session.scalar(
-                select(GuidePlan).where(GuidePlan.user_id == user.id)
-                .order_by(GuidePlan.created_at.desc()).limit(1)
-            )
-            if plan_row:
-                return [text(render(load_plan(plan_row.plan), lang, user.alias))]
-        return [text(t("active_status", lang))]
+    if st in (S.ACTIVE, S.FINISHED):
+        command = " ".join(low.strip(" .!¡¿?").split())
+        if command in GUIDE_WORDS:
+            return await _send_guide(session, user, lang)
+        if command in NEW_GUIDE_WORDS:
+            # Opción A: guía nueva = todos los datos otra vez + nuevo pago
+            await _reset_flow(session, user)
+            log_event(session, "guide.new_requested", user.id, from_state=st)
+            return [text(t("new_guide", lang))] + ask(S.LANG, lang)
+        if command.startswith(WEIGHT_PREFIXES):
+            if st == S.FINISHED or (user.followup_until and user.followup_until <= datetime.now(timezone.utc)):
+                user.state = S.FINISHED
+                return [text(t("followup_ended", lang))]
+            return await checkin.process_checkin(session, user, profile, inb, lang)
+        return [text(t("followup_ended" if st == S.FINISHED else "active_status", lang,
+                       weeks=get_settings().followup_weeks))]
 
     if st == S.CHECKIN_WEIGHT:
         return await checkin.process_checkin(session, user, profile, inb, lang)
-
-    if st == S.FINISHED:
-        return [text(t("followup_ended", lang))]
 
     # Estado desconocido: reinicio seguro
     user.state = S.LANG

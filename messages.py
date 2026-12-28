@@ -248,13 +248,13 @@ T: dict[str, dict[str, str]] = {
     # ----- Pago -----
     "payment_link": {
         "es": (
-            "💳 *Último paso.* Tu guía personalizada + {weeks} semanas de check-in cuestan "
+            "💳 *Último paso.* Tu guía personalizada en PDF + {weeks} semanas de seguimiento cuestan "
             "*{price}* (pago único).\n\nPaga aquí: {url}\n\n"
             "¿Necesitas factura CFDI 4.0? Captura tu RFC en la página de pago.\n"
             "En cuanto se confirme el pago, tu guía llega aquí mismo."
         ),
         "en": (
-            "💳 *Last step.* Your personalized guide + {weeks} weeks of check-ins cost "
+            "💳 *Last step.* Your personalized PDF guide + {weeks} weeks of follow-up cost "
             "*{price}* (one-time payment).\n\nPay here: {url}\n\n"
             "As soon as the payment is confirmed, your guide arrives right here."
         ),
@@ -264,20 +264,28 @@ T: dict[str, dict[str, str]] = {
         "en": "Your guide is generated as soon as your payment is confirmed: {url}",
     },
     "payment_ok": {
-        "es": "✅ Pago confirmado. Aquí está tu guía. Sin excusas a partir de hoy 👇",
-        "en": "✅ Payment confirmed. Here's your guide. No excuses from today on 👇",
+        "es": "✅ Pago confirmado. Aquí está tu guía en PDF: guárdala en tu celular o imprímela. Sin excusas a partir de hoy 👇",
+        "en": "✅ Payment confirmed. Here's your PDF guide: save it on your phone or print it. No excuses from today on 👇",
     },
     "invoice_pending": {
         "es": "🧾 Recibimos tu solicitud de factura. Para timbrar tu CFDI 4.0 envía a {email}: régimen fiscal, uso de CFDI y código postal fiscal, con el folio *{folio}*.",
         "en": "🧾 We received your invoice request. Email {email} your tax details with reference *{folio}*.",
     },
     "active_status": {
-        "es": "Tu guía está activa ✅. Escribe *GUIA* para verla de nuevo. Tu check-in llega cada semana; no lo ignores.",
-        "en": "Your guide is active ✅. Type *GUIDE* to see it again. Your check-in arrives every week; don't ignore it.",
+        "es": ("Tu guía está activa ✅. Esto es lo que puedes hacer:\n"
+               "📄 *GUIA*: te reenvío tu guía en PDF.\n"
+               "⚖️ *PESO 72.5*: reporta tu peso (una vez por semana, a la misma hora) y te digo cómo vas.\n"
+               "🆕 *NUEVA GUIA*: capturas todos tus datos otra vez y generas una guía nueva (tiene costo).\n"
+               "Tu seguimiento dura {weeks} semanas desde tu pago."),
+        "en": ("Your guide is active ✅. Here's what you can do:\n"
+               "📄 *GUIDE*: I resend your PDF guide.\n"
+               "⚖️ *WEIGHT 72.5*: report your weight (once a week, same time) and I'll tell you how you're doing.\n"
+               "🆕 *NEW GUIDE*: enter all your data again and get a new guide (paid).\n"
+               "Your follow-up lasts {weeks} weeks from your payment."),
     },
     "followup_ended": {
-        "es": "Tu periodo de seguimiento terminó. Ya sabes lo que funciona: ahora depende de ti sostenerlo.",
-        "en": "Your follow-up period has ended. You know what works: now it's on you to keep it up.",
+        "es": "Tu periodo de seguimiento terminó. Ya sabes lo que funciona: ahora depende de ti sostenerlo. Escribe *GUIA* para recibir tu guía en PDF o *NUEVA GUIA* para generar una nueva.",
+        "en": "Your follow-up period has ended. You know what works: now it's on you to keep it up. Type *GUIDE* to get your PDF guide or *NEW GUIDE* to create a new one.",
     },
 
     # ----- Check-in semanal (personalidad) -----
@@ -302,8 +310,18 @@ T: dict[str, dict[str, str]] = {
         "en": "📏 {alias}, you moved {delta:.1f} kg and your goal is to maintain. Adjust portions and treats this week.",
     },
     "checkin_fast_loss": {
-        "es": "⚠️ {alias}, bajaste {delta:.1f} kg en una semana. Es demasiado rápido: no es un logro, es una alerta. Come TODAS las porciones de tu guía. Si sientes debilidad, mareo o falta de energía, consulta a un profesional de la salud.",
-        "en": "⚠️ {alias}, you lost {delta:.1f} kg in one week. That's too fast: it's not an achievement, it's a warning. Eat ALL the portions in your guide. If you feel weak, dizzy or low on energy, see a health professional.",
+        "es": "⚠️ {alias}, bajaste {delta:.1f} kg desde tu último registro. Es demasiado rápido: no es un logro, es una alerta. Come TODAS las porciones de tu guía. Si sientes debilidad, mareo o falta de energía, consulta a un profesional de la salud.",
+        "en": "⚠️ {alias}, you lost {delta:.1f} kg since your last report. That's too fast: it's not an achievement, it's a warning. Eat ALL the portions in your guide. If you feel weak, dizzy or low on energy, see a health professional.",
+    },
+
+    # ----- Guía en PDF y guía nueva -----
+    "guide_caption": {
+        "es": "📄 Tu guía Nutri-IA. Incluye tus porciones por comida, un ejemplo de menú y tu lista de compras semanal.",
+        "en": "📄 Your Nutri-IA guide. It includes your portions per meal, a sample menu and your weekly shopping list.",
+    },
+    "new_guide": {
+        "es": "🆕 Vamos a generar una guía nueva. Necesito todos tus datos otra vez; al final pagas la nueva guía. Tu guía anterior queda guardada.",
+        "en": "🆕 Let's create a new guide. I need all your data again; you pay for the new guide at the end. Your previous guide stays saved.",
     },
 
     # ----- Comando CANCELAR -----

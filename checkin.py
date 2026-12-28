@@ -23,7 +23,7 @@ from audit import log_event
 from config import get_settings
 from database import get_session
 from messages import t
-from models import Goal, HealthProfile, Language, User, WeeklyCheckin
+from models import Goal, GuidePlan, HealthProfile, Language, User, WeeklyCheckin
 from states import S, parse_number
 from whatsapp import Inbound, Out, WhatsAppClient, text
 
@@ -33,10 +33,14 @@ FAST_LOSS_PCT = -1.5   # % de peso por semana
 NOISE_KG = 0.2         # Variación que se considera "sin cambio"
 
 
-def evaluate(goal: Goal, prev: float, new: float) -> str:
+def evaluate(goal: Goal, prev: float, new: float, days: float = 7) -> str:
     delta = new - prev
     pct = delta / prev * 100
-    if pct <= FAST_LOSS_PCT:
+    # El usuario puede reportar cuando quiera. Si pasaron más de 7 días, la
+    # baja se convierte a ritmo semanal; si pasaron menos, se compara tal cual
+    # (así una variación normal de un día a otro no dispara la alerta).
+    weekly_pct = pct * 7 / max(days, 7)
+    if weekly_pct <= FAST_LOSS_PCT:
         return "fast_loss"
     if goal == Goal.MAINTAIN:
         return "hold" if abs(delta) <= 0.5 else "off_target"
@@ -58,8 +62,17 @@ async def process_checkin(session: AsyncSession, user: User, profile: HealthProf
         select(WeeklyCheckin).where(WeeklyCheckin.user_id == user.id)
         .order_by(WeeklyCheckin.created_at.desc()).limit(1)
     )
-    prev = last.weight_kg if last else profile.weight_kg
-    verdict = evaluate(profile.goal, prev, weight)
+    plan = await session.scalar(
+        select(GuidePlan).where(GuidePlan.user_id == user.id)
+        .order_by(GuidePlan.created_at.desc()).limit(1)
+    )
+    # Referencia: el último registro de la guía vigente; si no hay, el peso inicial
+    if last and (plan is None or last.created_at >= plan.created_at):
+        prev, since = last.weight_kg, last.created_at
+    else:
+        prev, since = profile.weight_kg, (plan.created_at if plan else None)
+    days = (datetime.now(timezone.utc) - since).total_seconds() / 86400 if since else 7
+    verdict = evaluate(profile.goal, prev, weight, days)
 
     session.add(WeeklyCheckin(user_id=user.id, weight_kg=weight, verdict=verdict))
     user.state = S.ACTIVE

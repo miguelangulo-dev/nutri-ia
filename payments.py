@@ -33,7 +33,8 @@ from models import (
     GuidePlan, HealthProfile, Language, Payment, PaymentKind, PaymentStatus,
     Professional, ProfessionalStatus, Sex, User,
 )
-from nutrition import Plan, calculate, render
+from nutrition import Plan, calculate
+from pdf_guide import guide_out
 from states import P, S
 from whatsapp import Out, text
 
@@ -218,7 +219,8 @@ async def _fulfill_guide(session: AsyncSession, obj: dict) -> list[Notification]
     log_event(session, "payment.guide_paid", user.id, payment_id=str(pay.id), kcal=plan.kcal)
 
     phone = user.wa_phone
-    notes = [(phone, text(t("payment_ok", lang))), (phone, text(render(plan, lang, user.alias)))]
+    notes = [(phone, text(t("payment_ok", lang))),
+             (phone, guide_out(plan, lang, user.alias, s.followup_weeks))]
     if pay.invoice_requested:
         log_event(session, "invoice.requested", user.id, payment_id=str(pay.id))
         notes.append((phone, text(t("invoice_pending", lang, email=s.support_email,
