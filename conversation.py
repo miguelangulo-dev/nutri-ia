@@ -15,7 +15,7 @@ Orden del flujo:
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import b2b
@@ -24,7 +24,9 @@ from audit import log_event, record_consent
 from config import get_settings
 from feature_flags import b2b_enabled
 from messages import t
-from models import ActivityLevel, ConsentType, Goal, GuidePlan, HealthProfile, Language, Sex, User
+from models import (
+    ActivityLevel, AuditLog, ConsentType, Goal, GuidePlan, HealthProfile, Language, Sex, User,
+)
 from nutrition import bmi, item_title, menu_items
 from pdf_guide import guide_out
 from payments import expire_pending_guide_links, guide_checkout_url, load_plan
@@ -143,22 +145,32 @@ async def _cancel(session: AsyncSession, user: User, lang: str) -> list[Out]:
         st = S.START  # Se trata como flujo sin pagar: se reinicia completo
 
     if st == S.CHECKIN_WEIGHT:
-        user.state = S.ACTIVE
+        _back_to_guide(user)
         log_event(session, "flow.cancelled", user.id, from_state=st)
-        return [text(t("cancel_checkin", lang))]
+        return [text(t("cancel_checkin", lang))] + _guide_menu(user, lang)
+
+    if st == S.NEW_GUIDE_CONFIRM:
+        _back_to_guide(user)
+        return [text(t("cancel_back_to_guide", lang))] + _guide_menu(user, lang)
 
     if st not in _RESTARTABLE:
-        return [text(t("cancel_paid", lang))]
+        return [text(t("cancel_paid", lang))] + _guide_menu(user, lang)
 
     if st == S.AWAITING_PAYMENT:
         await expire_pending_guide_links(session, user)
 
-    await _reset_flow(session, user)
+    has_guide = await _latest_plan(session, user) is not None
+    await _reset_flow(session, user, keep_alias=has_guide)
     log_event(session, "flow.cancelled", user.id, from_state=st)
+
+    # Nadie se queda sin su guía: si ya había pagado una, vuelve a ella
+    if has_guide:
+        _back_to_guide(user)
+        return [text(t("cancel_back_to_guide", lang))] + _guide_menu(user, lang)
     return [text(t("cancelled", lang))] + ask(S.LANG, lang)
 
 
-async def _reset_flow(session: AsyncSession, user: User) -> None:
+async def _reset_flow(session: AsyncSession, user: User, keep_alias: bool = False) -> None:
     """Borra lo capturado y vuelve a la elección de idioma. Las guías ya pagadas,
     los pagos y la auditoría se conservan."""
     profile = await session.scalar(
@@ -169,23 +181,69 @@ async def _reset_flow(session: AsyncSession, user: User) -> None:
         profile.age = profile.sex = profile.activity_level = profile.goal = None
         profile.weight_kg = profile.height_cm = profile.waist_cm = None
         profile.food_choices = {}
-    user.alias = None
+    if not keep_alias:   # Quien ya tiene guía conserva su alias (aparece en su PDF)
+        user.alias = None
     user.state = S.LANG
 
 
-GUIDE_WORDS = {"guia", "guía", "guide"}
+GUIDE_WORDS = {"guia", "guía", "guide", "reenviar guia", "reenviar guía", "resend guide"}
 NEW_GUIDE_WORDS = {"nueva guia", "nueva guía", "new guide"}
+FOLLOWUP_WORDS = {"seguimiento", "follow-up", "follow up", "followup"}
 WEIGHT_PREFIXES = ("peso", "weight")
+MAX_FREE_RESENDS = 1   # Reenvíos gratuitos por guía; después, contacto con la empresa
 
 
-async def _send_guide(session: AsyncSession, user: User, lang: str) -> list[Out]:
-    """Reenvía la guía vigente en PDF."""
-    plan_row = await session.scalar(
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _followup_active(user: User) -> bool:
+    return bool(user.followup_until and user.followup_until > _now())
+
+
+def _back_to_guide(user: User) -> None:
+    """Regresa al usuario a su guía pagada, con o sin seguimiento vigente."""
+    user.state = S.ACTIVE if _followup_active(user) else S.FINISHED
+
+
+def _guide_menu(user: User, lang: str) -> list[Out]:
+    """Menú con botones para quien ya tiene una guía pagada."""
+    if _followup_active(user):
+        until = user.followup_until.astimezone(timezone.utc).strftime("%d/%m/%Y")
+        return [buttons(t("guide_menu", lang, until=until), [
+            ("menu_followup", t("btn_followup", lang)),
+            ("menu_resend", t("btn_resend", lang)),
+            ("menu_new", t("btn_new_guide", lang)),
+        ])]
+    return [buttons(t("followup_ended", lang), [
+        ("menu_resend", t("btn_resend", lang)),
+        ("menu_new", t("btn_new_guide", lang)),
+    ])]
+
+
+async def _latest_plan(session: AsyncSession, user: User) -> GuidePlan | None:
+    return await session.scalar(
         select(GuidePlan).where(GuidePlan.user_id == user.id)
         .order_by(GuidePlan.created_at.desc()).limit(1)
     )
+
+
+async def _send_guide(session: AsyncSession, user: User, lang: str) -> list[Out]:
+    """Reenvía la guía vigente en PDF. Tope: MAX_FREE_RESENDS por guía (por si
+    WhatsApp falló); después el usuario debe contactar a la empresa."""
+    plan_row = await _latest_plan(session, user)
     if not plan_row:
-        return [text(t("active_status", lang, weeks=get_settings().followup_weeks))]
+        return _guide_menu(user, lang)
+    used = await session.scalar(
+        select(func.count()).select_from(AuditLog).where(
+            AuditLog.user_id == user.id,
+            AuditLog.event_type == "guide.resent",
+            AuditLog.created_at >= plan_row.created_at,
+        )
+    ) or 0
+    if used >= MAX_FREE_RESENDS:
+        return [text(t("resend_limit", lang, email=get_settings().support_email))]
+    log_event(session, "guide.resent", user.id)
     return [guide_out(load_plan(plan_row.plan), lang, user.alias, get_settings().followup_weeks,
                       plan_row.created_at.date())]
 
@@ -385,22 +443,42 @@ async def handle(session: AsyncSession, user: User, inb: Inbound) -> list[Out]:
 
     if st in (S.ACTIVE, S.FINISHED):
         command = " ".join(low.strip(" .!¡¿?").split())
-        if command in GUIDE_WORDS:
+        if ans == "menu_resend" or command in GUIDE_WORDS:
             return await _send_guide(session, user, lang)
-        if command in NEW_GUIDE_WORDS:
-            # Opción A: guía nueva = todos los datos otra vez + nuevo pago
-            await _reset_flow(session, user)
-            log_event(session, "guide.new_requested", user.id, from_state=st)
-            return [text(t("new_guide", lang))] + ask(S.LANG, lang)
-        if command.startswith(WEIGHT_PREFIXES):
-            if st == S.FINISHED or (user.followup_until and user.followup_until <= datetime.now(timezone.utc)):
-                user.state = S.FINISHED
-                return [text(t("followup_ended", lang))]
+        if ans == "menu_new" or command in NEW_GUIDE_WORDS:
+            user.state = S.NEW_GUIDE_CONFIRM
+            return [buttons(t("new_guide_confirm", lang), [
+                ("new_yes", t("btn_new_yes", lang)), ("new_no", t("btn_new_no", lang))])]
+        if st == S.ACTIVE and (ans == "menu_followup" or command in FOLLOWUP_WORDS):
+            if not _followup_active(user):
+                _back_to_guide(user)
+                return _guide_menu(user, lang)
+            user.state = S.CHECKIN_WEIGHT
+            return [text(t("ask_checkin_weight", lang))]
+        if st == S.ACTIVE and command.startswith(WEIGHT_PREFIXES):   # Atajo: "PESO 72.5"
+            if not _followup_active(user):
+                _back_to_guide(user)
+                return _guide_menu(user, lang)
             return await checkin.process_checkin(session, user, profile, inb, lang)
-        return [text(t("followup_ended" if st == S.FINISHED else "active_status", lang,
-                       weeks=get_settings().followup_weeks))]
+        _back_to_guide(user)   # Si el seguimiento ya venció, pasa a FINISHED
+        return _guide_menu(user, lang)
+
+    if st == S.NEW_GUIDE_CONFIRM:
+        if ans == "new_yes":
+            # Opción A: todos los datos otra vez + nuevo pago. El seguimiento anterior
+            # sigue vigente hasta que se pague la guía nueva (si cancela, vuelve a él).
+            await _reset_flow(session, user, keep_alias=True)
+            log_event(session, "guide.new_requested", user.id)
+            return [text(t("new_guide", lang))] + ask(S.LANG, lang)
+        if ans == "new_no":
+            _back_to_guide(user)
+            return _guide_menu(user, lang)
+        return [text(t("use_buttons", lang)), buttons(t("new_guide_confirm", lang), [
+            ("new_yes", t("btn_new_yes", lang)), ("new_no", t("btn_new_no", lang))])]
 
     if st == S.CHECKIN_WEIGHT:
+        if parse_number(inb.text) is None:
+            return [text(t("ask_checkin_weight", lang))]
         return await checkin.process_checkin(session, user, profile, inb, lang)
 
     # Estado desconocido: reinicio seguro

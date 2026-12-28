@@ -13,6 +13,7 @@ Regla de seguridad: una bajada ≥1.5 % del peso en una semana NUNCA se
 celebra; se trata como alerta, sin importar la meta.
 """
 import asyncio
+import json
 import logging
 from datetime import datetime, timedelta, timezone
 
@@ -66,13 +67,18 @@ async def process_checkin(session: AsyncSession, user: User, profile: HealthProf
         select(GuidePlan).where(GuidePlan.user_id == user.id)
         .order_by(GuidePlan.created_at.desc()).limit(1)
     )
+    # La base del seguimiento sale de la guía vigente (no del perfil, que se
+    # reescribe si el usuario empieza una guía nueva y la cancela a medias)
+    plan_data = json.loads(plan.plan) if plan else {}
+    goal = Goal(plan_data.get("goal") or profile.goal)
+    start_weight = plan_data.get("start_weight") or profile.weight_kg
     # Referencia: el último registro de la guía vigente; si no hay, el peso inicial
     if last and (plan is None or last.created_at >= plan.created_at):
         prev, since = last.weight_kg, last.created_at
     else:
-        prev, since = profile.weight_kg, (plan.created_at if plan else None)
+        prev, since = start_weight, (plan.created_at if plan else None)
     days = (datetime.now(timezone.utc) - since).total_seconds() / 86400 if since else 7
-    verdict = evaluate(profile.goal, prev, weight, days)
+    verdict = evaluate(goal, prev, weight, days)
 
     session.add(WeeklyCheckin(user_id=user.id, weight_kg=weight, verdict=verdict))
     user.state = S.ACTIVE

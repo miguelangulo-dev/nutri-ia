@@ -284,8 +284,8 @@ T: dict[str, dict[str, str]] = {
                "Your follow-up lasts {weeks} weeks from your payment."),
     },
     "followup_ended": {
-        "es": "Tu periodo de seguimiento terminó. Ya sabes lo que funciona: ahora depende de ti sostenerlo. Escribe *GUIA* para recibir tu guía en PDF o *NUEVA GUIA* para generar una nueva.",
-        "en": "Your follow-up period has ended. You know what works: now it's on you to keep it up. Type *GUIDE* to get your PDF guide or *NEW GUIDE* to create a new one.",
+        "es": "Tu periodo de seguimiento terminó. Ya sabes lo que funciona: ahora depende de ti sostenerlo. ¿Qué quieres hacer?",
+        "en": "Your follow-up period has ended. You know what works: now it's on you to keep it up. What would you like to do?",
     },
 
     # ----- Check-in semanal (personalidad) -----
@@ -320,8 +320,38 @@ T: dict[str, dict[str, str]] = {
         "en": "📄 Your Nutri-IA guide. It includes your portions per meal, a sample menu and your weekly shopping list.",
     },
     "new_guide": {
-        "es": "🆕 Vamos a generar una guía nueva. Necesito todos tus datos otra vez; al final pagas la nueva guía. Tu guía anterior queda guardada.",
-        "en": "🆕 Let's create a new guide. I need all your data again; you pay for the new guide at the end. Your previous guide stays saved.",
+        "es": "🆕 Vamos a generar una guía nueva. Necesito todos tus datos otra vez y al final pagas la guía nueva. Si cancelas antes de pagar, vuelves a tu guía actual.",
+        "en": "🆕 Let's create a new guide. I need all your data again and you pay for the new guide at the end. If you cancel before paying, you go back to your current guide.",
+    },
+
+    "guide_menu": {
+        "es": "Tu guía está activa ✅ (seguimiento hasta el {until}). ¿Qué quieres hacer?",
+        "en": "Your guide is active ✅ (follow-up until {until}). What would you like to do?",
+    },
+    "btn_followup": {"es": "📊 Seguimiento", "en": "📊 Follow-up"},
+    "btn_resend": {"es": "📄 Reenviar guía", "en": "📄 Resend guide"},
+    "btn_new_guide": {"es": "🆕 Nueva guía", "en": "🆕 New guide"},
+    "ask_checkin_weight": {
+        "es": "⚖️ Escribe tu peso de hoy en kg (ej. 72.5). Para comparar bien, pésate en ayunas y a la misma hora cada semana.",
+        "en": "⚖️ Type today's weight in kg (e.g. 72.5). To compare properly, weigh yourself fasting and at the same time each week.",
+    },
+    "new_guide_confirm": {
+        "es": ("🆕 Si creas una guía nueva, capturas todos tus datos otra vez y la pagas. Al pagarla, "
+               "tu seguimiento actual termina y empieza uno nuevo; tus datos anteriores se reemplazan.\n\n"
+               "Si guardaste o imprimiste tu guía anterior, podrás comparar tu progreso con la nueva. ¿Qué prefieres?"),
+        "en": ("🆕 If you create a new guide, you enter all your data again and pay for it. Once paid, "
+               "your current follow-up ends and a new one starts; your previous data is replaced.\n\n"
+               "If you saved or printed your previous guide, you can compare your progress with the new one. What do you prefer?"),
+    },
+    "btn_new_yes": {"es": "✅ Crear nueva", "en": "✅ Create new"},
+    "btn_new_no": {"es": "↩️ Seguir actual", "en": "↩️ Keep current"},
+    "resend_limit": {
+        "es": "Ya usaste tu reenvío gratuito de esta guía. Para recibirla de nuevo, escribe a {email}.",
+        "en": "You've already used your free resend for this guide. To get it again, write to {email}.",
+    },
+    "cancel_back_to_guide": {
+        "es": "❌ Guía nueva cancelada. Sigues con tu guía actual.",
+        "en": "❌ New guide canceled. You're back to your current guide.",
     },
 
     # ----- Comando CANCELAR -----
@@ -330,8 +360,8 @@ T: dict[str, dict[str, str]] = {
         "en": "❌ Process canceled. The data you entered was discarded. Let's start over 👇",
     },
     "cancel_checkin": {
-        "es": "Check-in cancelado. Tu guía sigue activa; te lo vuelvo a pedir la próxima semana.",
-        "en": "Check-in canceled. Your guide is still active; I'll ask again next week.",
+        "es": "Seguimiento cancelado. Tu guía sigue activa.",
+        "en": "Follow-up canceled. Your guide is still active.",
     },
     "cancel_paid": {
         "es": "Tu guía ya está pagada, así que no hay nada que cancelar. Escribe *GUIA* para verla.",

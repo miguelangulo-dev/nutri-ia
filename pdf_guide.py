@@ -34,9 +34,10 @@ GRAY = (90, 90, 90)
 L = {
     "es": {
         "subtitle": "Guía de orientación alimentaria educativa",
-        "title": "Guía nutricional para {weeks} semanas ({goal})",
+        "title": "Guía nutricional semanal ({goal})",
         "goal": {"lose": "bajar de peso", "maintain": "mantener peso", "gain": "subir de peso"},
         "energy": "Energía diaria", "bmi": "IMC", "whtr": "Cintura/estatura",
+        "repeat": "Repite esta guía cada semana durante tu seguimiento de {weeks} semanas.",
         "date": "Fecha",
         "cols": ("GRUPO", "AL DÍA", "DESAYUNO", "COLACIÓN", "COMIDA", "CENA"),
         "groups": {"veg": "Verduras", "fruit": "Frutas", "carb": "Cereales y tubérculos sin grasa",
@@ -56,7 +57,7 @@ L = {
         "rec_list": ("Agua simple como bebida principal.",
                      "Reparte tus porciones en 3 comidas y 1 colación; las verduras libres se pueden comer a cualquier hora.",
                      "Pesa los alimentos al menos la primera semana para aprender el tamaño de las porciones.",
-                     "Reporta tu peso por WhatsApp escribiendo PESO y tu peso (ej. PESO 72.5), una vez por semana, a la misma hora."),
+                     "Una vez por semana, en WhatsApp, toca el botón Seguimiento y escribe tu peso, en ayunas y a la misma hora."),
         "footer": ("Orientación alimentaria educativa basada en El Plato del Bien Comer (NOM-043-SSA2-2012) "
                    "y el Sistema Mexicano de Alimentos Equivalentes. Depende 100 % de la veracidad de los datos "
                    "capturados. No sustituye la consulta con un profesional de la salud."),
@@ -64,9 +65,10 @@ L = {
     },
     "en": {
         "subtitle": "Educational food guidance",
-        "title": "Nutrition guide for {weeks} weeks ({goal})",
+        "title": "Weekly nutrition guide ({goal})",
         "goal": {"lose": "lose weight", "maintain": "maintain weight", "gain": "gain weight"},
         "energy": "Daily energy", "bmi": "BMI", "whtr": "Waist-to-height",
+        "repeat": "Repeat this guide every week during your {weeks}-week follow-up.",
         "date": "Date",
         "cols": ("GROUP", "PER DAY", "BREAKFAST", "SNACK", "LUNCH", "DINNER"),
         "groups": {"veg": "Vegetables", "fruit": "Fruit", "carb": "Grains & tubers (no fat)",
@@ -85,7 +87,7 @@ L = {
         "rec_list": ("Plain water as your main drink.",
                      "Split your portions into 3 meals and 1 snack; unlimited vegetables can be eaten anytime.",
                      "Weigh your food at least during the first week to learn portion sizes.",
-                     "Report your weight on WhatsApp by typing WEIGHT and your weight (e.g. WEIGHT 72.5), once a week, at the same time."),
+                     "Once a week, on WhatsApp, tap the Follow-up button and type your weight, fasting and at the same time."),
         "footer": ("Educational food guidance based on Mexico's Healthy Eating Plate (NOM-043-SSA2-2012) "
                    "and the Mexican Food Exchange System. It depends 100% on the accuracy of the data entered. "
                    "It does not replace a consultation with a health professional."),
@@ -175,6 +177,8 @@ def build_guide_pdf(plan: Plan, lang: str, alias: str | None, weeks: int,
     pdf.set_font("Helvetica", "", 9)
     pdf.set_text_color(*GRAY)
     pdf.cell(0, 6, _safe(summary), align="C", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "I", 9)
+    pdf.cell(0, 5, _safe(lbl["repeat"].format(weeks=weeks)), align="C", new_x="LMARGIN", new_y="NEXT")
     pdf.set_text_color(0, 0, 0)
     pdf.ln(2)
 

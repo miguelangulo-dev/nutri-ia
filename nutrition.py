@@ -142,6 +142,7 @@ class Plan:
     eq: dict[str, float]        # Equivalentes diarios por grupo
     choices: dict[str, list[str]]
     flex_weekly_kcal: int
+    start_weight: float | None = None   # Peso al generar la guía (base del seguimiento)
 
 
 def calculate(
@@ -187,6 +188,7 @@ def calculate(
         eq=eq,
         choices={k: list(v) for k, v in choices.items()},
         flex_weekly_kcal=round(kcal * 7 * FLEX_SHARE),
+        start_weight=weight_kg,
     )
 
 
