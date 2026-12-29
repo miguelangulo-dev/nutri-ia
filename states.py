@@ -30,6 +30,7 @@ class S:
     AWAITING_PAYMENT = "AWAITING_PAYMENT"
     ACTIVE = "ACTIVE"
     CHECKIN_WEIGHT = "CHECKIN_WEIGHT"
+    NEW_GUIDE_CONFIRM = "NEW_GUIDE_CONFIRM"
     FINISHED = "FINISHED"
     BLOCKED = "BLOCKED"
     ROUTED_PRO = "ROUTED_PRO"        # El número se registró como profesionista
