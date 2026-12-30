@@ -19,6 +19,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from catalog import DEFAULT_REGION, Food, by_code as catalog_by_code
+
 ACTIVITY_FACTORS = {
     # Rangos semanales definidos en messages.py → ask_activity
     "sedentary": 1.2,    # < 60 min de ejercicio a la semana
@@ -37,78 +39,15 @@ EQ = {
     "carb": (70, 15, 2, 0),       # Cereales y tubérculos sin grasa
     "protein": (55, 0, 7, 3),     # Alimentos de origen animal, bajo aporte de grasa
     "fat": (45, 0, 0, 5),         # Aceites y grasas sin proteína
+    "dairy": (95, 12, 9, 2),      # Leche descremada / yogur natural
 }
 
 
-@dataclass(frozen=True)
-class Food:
-    code: str
-    emoji: str
-    es: str
-    en: str
-    grams_per_eq: float | None   # None = libre
-    note_es: str = ""
-    note_en: str = ""
+Treat = Food   # Los gustos flexibles son alimentos del grupo "flex" del catálogo
 
 
-@dataclass(frozen=True)
-class Treat:
-    code: str
-    emoji: str
-    es: str
-    en: str
-    kcal: int
-
-
-CATALOG: dict[str, tuple[Food, ...]] = {
-    "protein": (
-        Food("pollo", "🍗", "Pechuga de pollo", "Chicken breast", 30),
-        Food("res", "🥩", "Res magra", "Lean beef", 30),
-        Food("huevo", "🥚", "Huevo", "Egg", 50, "1 pieza ≈ 50 g", "1 egg ≈ 50 g"),
-        Food("pescado", "🐟", "Filete de pescado", "Fish fillet", 40),
-        Food("atun", "🥫", "Atún en agua", "Tuna in water", 30),
-        Food("panela", "🧀", "Queso panela", "Panela cheese", 40),
-        Food("cerdo", "🍖", "Lomo de cerdo", "Pork loin", 30),
-        Food("pavo", "🦃", "Pechuga de pavo", "Turkey breast", 30),
-    ),
-    "carb": (
-        Food("arroz", "🍚", "Arroz cocido", "Cooked rice", 50),
-        Food("avena", "🥣", "Avena (cruda)", "Oats (dry)", 20),
-        Food("papa", "🥔", "Papa cocida", "Boiled potato", 85),
-        Food("tortilla", "🌮", "Tortilla de maíz", "Corn tortilla", 30, "1 pieza ≈ 30 g", "1 piece ≈ 30 g"),
-        Food("pan", "🍞", "Pan integral", "Whole-wheat bread", 30, "1 rebanada ≈ 30 g", "1 slice ≈ 30 g"),
-        Food("pasta", "🍝", "Pasta cocida", "Cooked pasta", 50),
-        Food("camote", "🍠", "Camote cocido", "Cooked sweet potato", 75),
-        Food("quinoa", "🌾", "Quinoa cocida", "Cooked quinoa", 70),
-    ),
-    "veg": (
-        Food("pepino", "🥒", "Pepino", "Cucumber", None),
-        Food("lechuga", "🥬", "Lechuga", "Lettuce", None),
-        Food("apio", "🌿", "Apio", "Celery", None),
-        Food("nopal", "🌵", "Nopal", "Nopal cactus", None),
-        Food("zanahoria", "🥕", "Zanahoria", "Carrot", 60),
-        Food("cebolla", "🧅", "Cebolla", "Onion", 60),
-        Food("jitomate", "🍅", "Jitomate", "Tomato", 120),
-        Food("brocoli", "🥦", "Brócoli cocido", "Cooked broccoli", 90),
-        Food("calabacita", "🫑", "Calabacita", "Zucchini", 120),
-    ),
-}
-
-TREATS: tuple[Treat, ...] = (
-    Treat("hamburguesa", "🍔", "Hamburguesa artesanal", "Craft burger", 750),
-    Treat("pizza", "🍕", "Pizza (2 rebanadas)", "Pizza (2 slices)", 570),
-    Treat("tacos", "🌮", "Tacos al pastor (3)", "Al pastor tacos (3)", 450),
-    Treat("cerveza", "🍺", "Cerveza (355 ml)", "Beer (355 ml)", 150),
-    Treat("vino", "🍷", "Copa de vino (150 ml)", "Glass of wine (150 ml)", 125),
-)
-
-
-def menu_items(category: str) -> tuple:
-    return TREATS if category == "flex" else CATALOG[category]
-
-
-def item_title(item: Food | Treat, lang: str) -> str:
-    return f"{item.emoji} {item.es if lang == 'es' else item.en}"[:24]
+def _foods(region: str) -> dict[str, Food]:
+    return catalog_by_code(region or DEFAULT_REGION)
 
 
 def bmi(weight_kg: float, height_cm: float) -> float:
@@ -120,9 +59,9 @@ def bmr_mifflin(sex: str, weight_kg: float, height_cm: float, age: int) -> float
     return base + 5 if sex == "male" else base - 161
 
 
-def _half(x: float) -> float:
-    """Redondea a medio equivalente (0.5)."""
-    return max(0.0, round(x * 2) / 2)
+def _up(x: float, minimum: int) -> int:
+    """Porciones enteras, redondeadas hacia arriba (decisión V.2.2)."""
+    return max(minimum, math.ceil(round(x, 6)))
 
 
 def _g5(x: float) -> int:
@@ -143,6 +82,7 @@ class Plan:
     choices: dict[str, list[str]]
     flex_weekly_kcal: int
     start_weight: float | None = None   # Peso al generar la guía (base del seguimiento)
+    region: str = DEFAULT_REGION         # Catálogo usado (MX o USA_CAN)
 
 
 def calculate(
@@ -162,20 +102,23 @@ def calculate(
     floor_applied = kcal < kcal_floor
     kcal = max(kcal, kcal_floor)
 
-    # Grupos fijos (Plato del Bien Comer): verduras, fruta y leguminosas
-    eq = {"veg": 4.0, "fruit": 2.0 if kcal < 1800 else 3.0, "legume": 1.0}
+    region = choices.get("_region") or DEFAULT_REGION
+
+    # Grupos fijos (Plato del Bien Comer): verduras, fruta, leguminosas y lácteos
+    eq = {"veg": 4, "fruit": 2 if kcal < 1800 else 3, "legume": 1,
+          "dairy": 1 if kcal < 1800 else 2}
 
     # Cereales cubren el HCO restante
-    cho_left = kcal * SPLIT_CHO / 4 - sum(eq[g] * EQ[g][1] for g in ("veg", "fruit", "legume"))
-    eq["carb"] = _half(max(3, cho_left / EQ["carb"][1]))
+    cho_left = kcal * SPLIT_CHO / 4 - sum(eq[g] * EQ[g][1] for g in ("veg", "fruit", "legume", "dairy"))
+    eq["carb"] = _up(cho_left / EQ["carb"][1], 3)
 
     # Origen animal cubre la proteína restante
-    pro_left = kcal * SPLIT_PRO / 4 - sum(eq[g] * EQ[g][2] for g in ("veg", "legume", "carb"))
-    eq["protein"] = _half(max(3, pro_left / EQ["protein"][2]))
+    pro_left = kcal * SPLIT_PRO / 4 - sum(eq[g] * EQ[g][2] for g in ("veg", "legume", "carb", "dairy"))
+    eq["protein"] = _up(pro_left / EQ["protein"][2], 3)
 
     # Grasas cubren los lípidos restantes
-    fat_left = kcal * SPLIT_FAT / 9 - eq["protein"] * EQ["protein"][3] - eq["legume"] * EQ["legume"][3]
-    eq["fat"] = _half(max(2, fat_left / EQ["fat"][3]))
+    fat_left = kcal * SPLIT_FAT / 9 - sum(eq[g] * EQ[g][3] for g in ("protein", "legume", "dairy"))
+    eq["fat"] = _up(fat_left / EQ["fat"][3], 2)
 
     return Plan(
         bmr=round(bmr),
@@ -186,9 +129,10 @@ def calculate(
         whtr=round(waist_cm / height_cm, 2) if waist_cm else None,
         goal=goal,
         eq=eq,
-        choices={k: list(v) for k, v in choices.items()},
+        choices={k: list(v) for k, v in choices.items() if not k.startswith("_")},
         flex_weekly_kcal=round(kcal * 7 * FLEX_SHARE),
         start_weight=weight_kg,
+        region=region,
     )
 
 
@@ -206,7 +150,7 @@ def render(plan: Plan, lang: str, alias: str | None) -> str:
     """Texto final de la guía para WhatsApp."""
     es = lang == "es"
     tr = (lambda a, b: a) if es else (lambda a, b: b)
-    by_code = {f.code: f for cat in CATALOG.values() for f in cat}
+    by_code = _foods(plan.region)
     lines: list[str] = []
 
     lines.append(tr(f"🥗 *Tu Guía Nutri-IA* — {alias or ''}", f"🥗 *Your Nutri-IA Guide* — {alias or ''}"))
@@ -235,12 +179,12 @@ def render(plan: Plan, lang: str, alias: str | None) -> str:
             f = by_code.get(code)
             if not f:
                 continue
-            name = f.es if es else f.en
+            name = f.name(lang)
             if f.grams_per_eq is None:
                 lines.append(tr(f"• {name}: *libre* 🟢", f"• {name}: *unlimited* 🟢"))
             else:
-                note = f.note_es if es else f.note_en
-                lines.append(f"• {name}: *{_g5(eq * f.grams_per_eq)} g*" + (f" ({note})" if note else ""))
+                measure = f.measure_es if es else f.measure_en
+                lines.append(f"• {name}: *{_g5(eq * f.grams_per_eq)} g*" + (f" ({eq:g} × {measure})" if measure else ""))
 
     food_block(tr("🥩 *Proteína* — {eq} porciones. Son intercambiables: elige una o combínalas proporcionalmente.",
                   "🥩 *Protein* — {eq} portions. Interchangeable: pick one or combine proportionally."), "protein")
@@ -251,21 +195,23 @@ def render(plan: Plan, lang: str, alias: str | None) -> str:
                     f"🫘 *Legumes* — {plan.eq['legume']:g} portion: cooked beans, lentils or chickpeas, 90 g (½ cup)"))
     food_block(tr("🥒 *Verduras* — mínimo {eq} porciones (las libres, ideales para colaciones):",
                   "🥒 *Vegetables* — at least {eq} portions (unlimited ones are great snacks):"), "veg")
-    lines.append("")
-    lines.append(tr(f"🍎 *Fruta* — {plan.eq['fruit']:g} porciones (1 pieza mediana o 1 taza picada c/u)",
-                    f"🍎 *Fruit* — {plan.eq['fruit']:g} portions (1 medium piece or 1 cup chopped each)"))
-    lines.append(tr(f"🫒 *Grasas* — {plan.eq['fat']:g} porciones (1 cdita de aceite = 5 ml, o 30 g de aguacate c/u)",
-                    f"🫒 *Fats* — {plan.eq['fat']:g} portions (1 tsp oil = 5 ml, or 30 g avocado each)"))
+    food_block(tr("🍎 *Fruta* — {eq} porciones (intercambiables):",
+                  "🍎 *Fruit* — {eq} portions (interchangeable):"), "fruit")
+    food_block(tr("🫒 *Grasas* — {eq} porciones (intercambiables):",
+                  "🫒 *Fats* — {eq} portions (interchangeable):"), "fat")
+    if "dairy" in plan.eq:
+        food_block(tr("🥛 *Lácteos* — {eq} porciones (intercambiables):",
+                      "🥛 *Dairy* — {eq} portions (interchangeable):"), "dairy")
     lines.append(tr("💧 Agua simple como bebida principal.", "💧 Plain water as your main drink."))
 
-    treats = [tr_ for tr_ in TREATS if tr_.code in plan.choices.get("flex", [])]
+    treats = [by_code[c] for c in plan.choices.get("flex", []) if c in by_code]
     if treats:
         lines.append("")
         lines.append(tr(f"🍔 *Gustos flexibles* (presupuesto semanal ≈ {plan.flex_weekly_kcal} kcal):",
                         f"🍔 *Flexible treats* (weekly budget ≈ {plan.flex_weekly_kcal} kcal):"))
         for treat in treats:
             freq = _treat_frequency(treat, plan.flex_weekly_kcal, len(treats), es)
-            lines.append(f"• {treat.es if es else treat.en}: {freq}")
+            lines.append(f"• {treat.name(lang)}: {freq}")
         lines.append(tr("El día que lo comas, omite los cereales y el aceite de esa comida.",
                         "On that day, skip the grains and oil of that meal."))
 
@@ -297,36 +243,31 @@ MEAL_SPLIT = {
     "carb":    (0.30, 0.10, 0.35, 0.25),
     "protein": (0.30, 0.15, 0.35, 0.20),
     "fat":     (0.25, 0.15, 0.35, 0.25),
+    "dairy":   (0.50, 0.50, 0.00, 0.00),
 }
-GROUP_ORDER = ("veg", "fruit", "carb", "legume", "protein", "fat")
+GROUP_ORDER = ("veg", "fruit", "carb", "legume", "protein", "dairy", "fat")
 
-# Peso de compra aproximado por cada gramo de la porción indicada
-# (cocido → crudo o con merma). 1.0 = se compra igual que se come.
-PURCHASE_FACTOR = {
-    "pollo": 1.35, "res": 1.35, "cerdo": 1.35, "pavo": 1.35, "pescado": 1.25,
-    "arroz": 0.36, "pasta": 0.43, "quinoa": 0.37, "camote": 1.10, "papa": 1.10,
-    "brocoli": 1.10,
-}
 LEGUME_G_PER_EQ = 90       # g cocidos
 LEGUME_PURCHASE = 0.40     # 90 g cocidos ≈ 36 g crudos
-OIL_ML_PER_EQ = 5
-AVOCADO_G_PER_EQ = 30
-UNIT_G = {"huevo": 50, "tortilla": 30, "pan": 30}   # para mostrar "aprox. N piezas"
+SELECTABLE = ("protein", "carb", "veg", "fruit", "fat", "dairy")
 
 
 def distribute(eq: dict[str, float]) -> dict[str, dict[str, float]]:
-    """Reparte los equivalentes diarios de cada grupo entre las 4 comidas,
-    en medios equivalentes, cuidando que la suma siga siendo la del día."""
-    result = {g: {} for g in GROUP_ORDER}
+    """Reparte las porciones diarias de cada grupo entre las 4 comidas, en
+    porciones enteras, cuidando que la suma siga siendo la del día.
+    (Guías anteriores a V.2.2 con medias porciones se reparten en medias.)"""
+    result = {g: {m: 0 for m in MEALS} for g in GROUP_ORDER}
     for g in GROUP_ORDER:
-        halves = round(eq.get(g, 0) * 2)
-        raw = [halves * p for p in MEAL_SPLIT[g]]
+        value = eq.get(g, 0)
+        step = 1 if float(value).is_integer() else 0.5
+        units = round(value / step)
+        raw = [units * p for p in MEAL_SPLIT[g]]
         base = [math.floor(x) for x in raw]
-        # Los medios que faltan van a las comidas con mayor residuo
+        # Las porciones que faltan van a las comidas con mayor residuo
         order = sorted(range(4), key=lambda i: raw[i] - base[i], reverse=True)
-        for i in order[: halves - sum(base)]:
+        for i in order[: units - sum(base)]:
             base[i] += 1
-        result[g] = {m: base[i] / 2 for i, m in enumerate(MEALS)}
+        result[g] = {m: (base[i] * step if step == 0.5 else int(base[i])) for i, m in enumerate(MEALS)}
     return result
 
 
@@ -339,8 +280,8 @@ def _fmt_weight(grams: float) -> str:
 class ShopRow:
     group: str
     name: str
-    portion: str        # tamaño de 1 equivalente
-    per_week: float     # equivalentes por semana
+    portion: str        # tamaño de 1 porción
+    per_week: float     # porciones por semana
     total: str          # cantidad a comprar por semana
     note: str = ""
 
@@ -349,64 +290,53 @@ def shopping_list(plan: Plan, lang: str) -> list[ShopRow]:
     """Cantidades semanales a comprar según las porciones de la guía.
     Los alimentos de un mismo grupo se reparten en partes iguales."""
     es = lang == "es"
-    by_code = {f.code: f for cat in CATALOG.values() for f in cat}
+    by_code = _foods(plan.region)
     rows: list[ShopRow] = []
 
-    for group in ("protein", "carb", "veg"):
+    for group in SELECTABLE:
+        if group not in plan.eq:
+            continue
         weekly_eq = plan.eq[group] * 7
         foods = [by_code[c] for c in plan.choices.get(group, []) if c in by_code]
         measured = [f for f in foods if f.grams_per_eq is not None]
         for f in foods:
-            name = f.es if es else f.en
+            name = f.name(lang)
             if f.grams_per_eq is None:
                 rows.append(ShopRow(group, name, "-", 0,
                                     "Al gusto" if es else "As desired",
                                     "Libre" if es else "Unlimited"))
                 continue
-            per_week = weekly_eq / len(measured)
-            grams = per_week * f.grams_per_eq * PURCHASE_FACTOR.get(f.code, 1.0)
-            note = ""
-            if f.code in UNIT_G:
-                pieces = round(per_week * f.grams_per_eq / UNIT_G[f.code])
-                note = f"aprox. {pieces} piezas" if es else f"approx. {pieces} pieces"
-            elif PURCHASE_FACTOR.get(f.code, 1.0) != 1.0:
-                note = "peso crudo aprox." if es else "approx. raw weight"
-            rows.append(ShopRow(group, name, f"{f.grams_per_eq:g} g", round(per_week, 1),
-                                _fmt_weight(grams), note))
+            per_week = math.ceil(round(weekly_eq / len(measured), 6))   # Enteras, hacia arriba
+            grams = per_week * f.grams_per_eq * f.factor
+            measure = f.measure_es if es else f.measure_en
+            note = f"{per_week} × {measure}" if measure else ""
+            if f.factor != 1.0:
+                note += " *"   # * = peso de compra aproximado (crudo o con merma)
+            rows.append(ShopRow(group, name, f"{f.grams_per_eq:g} g", per_week, _fmt_weight(grams), note))
 
-    # Grupos que no se eligen en el Flexi-Menú
-    fruit_wk = plan.eq["fruit"] * 7
-    rows.append(ShopRow("fruit", "Fruta de temporada" if es else "Seasonal fruit",
-                        "1 pieza mediana" if es else "1 medium piece", fruit_wk,
-                        f"{fruit_wk:g} piezas" if es else f"{fruit_wk:g} pieces"))
     leg_wk = plan.eq["legume"] * 7
     rows.append(ShopRow("legume", "Frijol, lenteja o garbanzo" if es else "Beans, lentils or chickpeas",
                         f"{LEGUME_G_PER_EQ} g cocido" if es else f"{LEGUME_G_PER_EQ} g cooked", leg_wk,
                         _fmt_weight(leg_wk * LEGUME_G_PER_EQ * LEGUME_PURCHASE),
                         "peso crudo aprox." if es else "approx. dry weight"))
-    fat_wk = plan.eq["fat"] * 7
-    rows.append(ShopRow("fat", "Aceite vegetal o de oliva" if es else "Vegetable or olive oil",
-                        f"{OIL_ML_PER_EQ} ml", fat_wk, f"{int(fat_wk * OIL_ML_PER_EQ)} ml",
-                        (f"o {_fmt_weight(fat_wk * AVOCADO_G_PER_EQ)} de aguacate" if es
-                         else f"or {_fmt_weight(fat_wk * AVOCADO_G_PER_EQ)} of avocado")))
     return rows
 
 
 def menu_example(plan: Plan, lang: str) -> dict[str, list[str]]:
     """Ejemplo de menú de un día: combina los alimentos elegidos en cada comida."""
     es = lang == "es"
-    by_code = {f.code: f for cat in CATALOG.values() for f in cat}
+    by_code = _foods(plan.region)
     split = distribute(plan.eq)
-    picks = {g: [by_code[c] for c in plan.choices.get(g, []) if c in by_code] for g in ("protein", "carb", "veg")}
+    picks = {g: [by_code[c] for c in plan.choices.get(g, []) if c in by_code] for g in SELECTABLE}
     menu: dict[str, list[str]] = {}
     for i, meal in enumerate(MEALS):
         items: list[str] = []
-        for g in ("protein", "carb", "veg"):
-            eq = split[g][meal]
+        for g in ("protein", "carb", "veg", "fruit", "dairy", "fat"):
+            eq = split.get(g, {}).get(meal, 0)
             if eq <= 0 or not picks[g]:
                 continue
             f = picks[g][i % len(picks[g])]
-            name = f.es if es else f.en
+            name = f.name(lang)
             if f.grams_per_eq is None:
                 items.append(f"{name} {'al gusto' if es else 'as desired'}")
             else:
@@ -414,12 +344,5 @@ def menu_example(plan: Plan, lang: str) -> dict[str, list[str]]:
         if split["legume"][meal]:
             items.append(f"{_g5(split['legume'][meal] * LEGUME_G_PER_EQ)} g "
                          + ("de frijol, lenteja o garbanzo" if es else "of beans, lentils or chickpeas"))
-        if split["fruit"][meal]:
-            n = split["fruit"][meal]
-            items.append((f"{n:g} pieza(s) de fruta" if es else f"{n:g} piece(s) of fruit"))
-        if split["fat"][meal]:
-            n = split["fat"][meal]
-            items.append((f"{n:g} cdita(s) de aceite o {_g5(n * AVOCADO_G_PER_EQ)} g de aguacate" if es
-                          else f"{n:g} tsp oil or {_g5(n * AVOCADO_G_PER_EQ)} g avocado"))
         menu[meal] = items
     return menu

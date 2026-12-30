@@ -12,6 +12,7 @@ Orden del flujo:
   Declaración bajo protesta → Flexi-Menú (4 categorías) → Pago → Guía →
   Check-in semanal
 """
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -27,7 +28,8 @@ from messages import t
 from models import (
     ActivityLevel, AuditLog, ConsentType, Goal, GuidePlan, HealthProfile, Language, Sex, User,
 )
-from nutrition import bmi, item_title, menu_items
+from catalog import DEFAULT_REGION, load as load_catalog, region_for_phone
+from nutrition import bmi
 from pdf_guide import guide_out
 from payments import expire_pending_guide_links, guide_checkout_url, load_plan
 from states import S, parse_number
@@ -37,9 +39,13 @@ from whatsapp import Inbound, Out, buttons, list_menu, text
 FOOD_FLOW = {
     S.FOOD_PROTEIN: ("protein", S.FOOD_CARB),
     S.FOOD_CARB: ("carb", S.FOOD_VEG),
-    S.FOOD_VEG: ("veg", S.FOOD_FLEX),
+    S.FOOD_VEG: ("veg", S.FOOD_FRUIT),
+    S.FOOD_FRUIT: ("fruit", S.FOOD_FAT),
+    S.FOOD_FAT: ("fat", S.FOOD_DAIRY),
+    S.FOOD_DAIRY: ("dairy", S.FOOD_FLEX),
     S.FOOD_FLEX: ("flex", None),
 }
+OPTIONAL_GROUPS = {"flex"}   # Los demás grupos piden al menos un alimento
 
 # Rangos válidos: (mínimo, máximo, unidad)
 RANGES = {S.WEIGHT: (30, 300, "kg"), S.HEIGHT: (120, 230, "cm"), S.WAIST: (40, 200, "cm")}
@@ -54,19 +60,28 @@ def privacy_text(lang: str) -> str:
     return t("privacy", lang, company=s.company_legal_name, email=s.support_email, url=s.privacy_notice_url)
 
 
-def food_menu(state: str, lang: str, chosen: list[str]) -> list[Out]:
+def food_menu(state: str, lang: str, chosen: list[str], region: str) -> list[Out]:
+    """Menú numerado 1–9. El usuario contesta con dígitos (37, 3 7 o 3,7) y 0 = listo."""
     category = FOOD_FLOW[state][0]
-    items = menu_items(category)
-    titles = {i.code: item_title(i, lang) for i in items}
-    body = t(f"food_{category}", lang)
+    items = load_catalog(region)[category]
+    lines = [t(f"food_{category}", lang), ""]
+    for n, f in enumerate(items, 1):
+        mark = "✅ " if f.code in chosen else ""
+        lines.append(f"*{n}.* {mark}{f.name(lang)}")
     if chosen:
-        body += "\n" + t("food_chosen", lang, items=", ".join(titles[c] for c in chosen))
-    rows = [(i.code, titles[i.code]) for i in items if i.code not in chosen]
-    rows.append(("done", t("row_done", lang)))
-    return [list_menu(body, t("btn_options", lang), rows)]
+        names = {f.code: f.name(lang) for f in items}
+        lines += ["", t("food_chosen", lang, items=", ".join(names[c] for c in chosen if c in names))]
+    lines += ["", t("food_how", lang)]
+    return [text("\n".join(lines))]
 
 
-def ask(state: str, lang: str, chosen: list[str] | None = None) -> list[Out]:
+def parse_digits(raw: str) -> tuple[list[int], bool]:
+    """'37', '3 7' o '3,7' → ([3, 7], False). Un 0 en el mensaje = listo."""
+    digits = [int(d) for d in re.findall(r"\d", raw or "")]
+    return [d for d in digits if d > 0], 0 in digits
+
+
+def ask(state: str, lang: str, chosen: list[str] | None = None, region: str = DEFAULT_REGION) -> list[Out]:
     """Pregunta correspondiente a cada estado."""
     if state == S.LANG:
         return [buttons(t("choose_language", "es"), [("lang_es", "Español"), ("lang_en", "English")])]
@@ -103,7 +118,7 @@ def ask(state: str, lang: str, chosen: list[str] | None = None) -> list[Out]:
     if state == S.REFERRAL_CITY:
         return [text(t("referral_ask_city", lang))]
     if state in FOOD_FLOW:
-        return food_menu(state, lang, chosen or [])
+        return food_menu(state, lang, chosen or [], region)
     return []
 
 
@@ -123,7 +138,8 @@ CANCEL_WORDS = {"cancelar", "cancel"}
 _RESTARTABLE = {
     S.START, S.LANG, S.ROLE, S.PRIVACY, S.ALIAS, S.AGE, S.SEX, S.WEIGHT, S.HEIGHT,
     S.WAIST, S.ACTIVITY, S.GOAL, S.DISCLAIMER, S.SWORN, S.REFERRAL_CITY,
-    S.FOOD_PROTEIN, S.FOOD_CARB, S.FOOD_VEG, S.FOOD_FLEX, S.AWAITING_PAYMENT,
+    S.FOOD_PROTEIN, S.FOOD_CARB, S.FOOD_VEG, S.FOOD_FRUIT, S.FOOD_FAT, S.FOOD_DAIRY, S.FOOD_FLEX,
+    S.AWAITING_PAYMENT,
 }
 
 
@@ -406,7 +422,9 @@ async def handle(session: AsyncSession, user: User, inb: Inbound) -> list[Out]:
             _block(session, user, "pathology")
             return [text(t("pathology_block", lang))]
         user.state = S.FOOD_PROTEIN
-        return [text(t("food_intro", lang))] + ask(S.FOOD_PROTEIN, lang, [])
+        region = region_for_phone(user.wa_phone)   # Catálogo por LADA: 52 → MX, 1 → USA/CAN
+        profile.food_choices = {"_region": region}
+        return [text(t("food_intro", lang))] + ask(S.FOOD_PROTEIN, lang, [], region)
 
     if st == S.REFERRAL_CITY:
         return await b2b.refer_user(session, user, inb.text, lang)
@@ -415,26 +433,33 @@ async def handle(session: AsyncSession, user: User, inb: Inbound) -> list[Out]:
     if st in FOOD_FLOW:
         category, next_state = FOOD_FLOW[st]
         choices = dict(profile.food_choices or {})
+        region = choices.get("_region") or region_for_phone(user.wa_phone)
+        choices["_region"] = region
         chosen = list(choices.get(category, []))
-        valid = {i.code for i in menu_items(category)}
+        items = load_catalog(region)[category]
 
-        if ans == "done":
-            if not chosen and category != "flex":
-                return [text(t("food_need_one", lang))] + ask(st, lang, chosen)
+        picks, done = parse_digits(inb.text)
+        if not picks and not done:
+            return [text(t("food_use_numbers", lang))] + ask(st, lang, chosen, region)
+        for n in picks:
+            if n <= len(items) and items[n - 1].code not in chosen:
+                chosen.append(items[n - 1].code)
+        choices[category] = chosen
+        profile.food_choices = choices  # Nuevo dict para que SQLAlchemy detecte el cambio
+
+        if done:
+            if not chosen and category not in OPTIONAL_GROUPS:
+                return [text(t("food_need_one", lang))] + ask(st, lang, chosen, region)
             if next_state:
                 user.state = next_state
-                return ask(next_state, lang, choices.get(FOOD_FLOW[next_state][0], []))
+                return ask(next_state, lang, choices.get(FOOD_FLOW[next_state][0], []), region)
             # Fin del menú → pago
             url = await guide_checkout_url(session, user)
             user.state = S.AWAITING_PAYMENT
             price = s.guide_price_label_en if lang == "en" else s.guide_price_label_es
             return [text(t("payment_link", lang, weeks=s.followup_weeks, price=price, url=url))]
 
-        if ans in valid and ans not in chosen:
-            chosen.append(ans)
-            choices[category] = chosen
-            profile.food_choices = choices  # Nuevo dict para que SQLAlchemy detecte el cambio
-        return ask(st, lang, chosen)
+        return ask(st, lang, chosen, region)
 
     # ---------- Post-pago ----------
     if st == S.AWAITING_PAYMENT:

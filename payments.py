@@ -18,6 +18,7 @@ usuario recibe instrucciones para completar sus datos fiscales.
 import asyncio
 import json
 import logging
+import os
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -62,9 +63,21 @@ async def _create_checkout(**params) -> tuple[str, str]:
     return cs["id"], cs["url"]
 
 
+SHORT_CODE_LEN = 8
+
+
+def short_link(pay: Payment) -> str:
+    """Enlace corto propio (/p/XXXXXXXX) que redirige a Stripe. Railway pone el
+    dominio en RAILWAY_PUBLIC_DOMAIN; sin él, se usa el enlace largo de Stripe."""
+    domain = os.environ.get("RAILWAY_PUBLIC_DOMAIN", "").strip()
+    if not domain:
+        return pay.checkout_url
+    return f"https://{domain}/p/{str(pay.id)[:SHORT_CODE_LEN]}"
+
+
 async def guide_checkout_url(session: AsyncSession, user: User) -> str:
     """Reutiliza un enlace pendiente reciente (<23 h; Stripe los expira a las 24 h)
-    o crea uno nuevo."""
+    o crea uno nuevo. Devuelve el enlace corto."""
     recent = await session.scalar(
         select(Payment)
         .where(
@@ -77,7 +90,7 @@ async def guide_checkout_url(session: AsyncSession, user: User) -> str:
         .limit(1)
     )
     if recent:
-        return recent.checkout_url
+        return short_link(recent)
 
     s = get_settings()
     en = user.language == Language.EN
@@ -92,11 +105,12 @@ async def guide_checkout_url(session: AsyncSession, user: User) -> str:
         customer_creation="always",
         tax_id_collection={"enabled": True},  # Permite capturar RFC para CFDI
     )
-    session.add(Payment(
+    pay = Payment(
         id=uuid.uuid4(), kind=PaymentKind.GUIDE, status=PaymentStatus.PENDING,
         user_id=user.id, stripe_session_id=session_id, checkout_url=url,
-    ))
-    return url
+    )
+    session.add(pay)
+    return short_link(pay)
 
 
 async def expire_pending_guide_links(session: AsyncSession, user: User) -> None:

@@ -22,7 +22,7 @@ from fpdf import FPDF
 
 from config import get_settings
 from nutrition import (
-    CATALOG, GROUP_ORDER, MEALS, TREATS, Plan, _treat_frequency, distribute,
+    GROUP_ORDER, MEALS, SELECTABLE, Plan, _foods, _treat_frequency, distribute,
     menu_example, shopping_list,
 )
 
@@ -42,15 +42,15 @@ L = {
         "cols": ("GRUPO", "AL DÍA", "DESAYUNO", "COLACIÓN", "COMIDA", "CENA"),
         "groups": {"veg": "Verduras", "fruit": "Frutas", "carb": "Cereales y tubérculos sin grasa",
                    "legume": "Leguminosas", "protein": "Origen animal (bajo en grasa)",
-                   "fat": "Aceites y grasas"},
+                   "fat": "Aceites y grasas", "dairy": "Leche y yogur"},
         "equiv": "Equivalencias de tus alimentos (1 porción =)",
         "free": "libre",
         "menu": "EJEMPLO DE MENÚ (un día)",
         "meals": {"breakfast": "DESAYUNO", "snack": "COLACIÓN", "lunch": "COMIDA", "dinner": "CENA"},
         "shop": "LISTA DE COMPRAS SEMANAL",
-        "shop_cols": ("ALIMENTO", "PORCIÓN", "PORCIONES / SEMANA", "COMPRAR / SEMANA", "NOTA"),
+        "shop_cols": ("ALIMENTO", "PORCIÓN", "PORC. / SEMANA", "COMPRAR", "NOTA"),
         "shop_note": ("Los alimentos de un mismo grupo se reparten en partes iguales. "
-                      "Los pesos de compra son aproximados (crudo o con merma)."),
+                      "* Peso de compra aproximado (crudo o con merma)."),
         "flex": "GUSTOS FLEXIBLES",
         "flex_note": "El día que lo comas, omite los cereales y el aceite de esa comida.",
         "recs": "RECOMENDACIONES",
@@ -72,15 +72,16 @@ L = {
         "date": "Date",
         "cols": ("GROUP", "PER DAY", "BREAKFAST", "SNACK", "LUNCH", "DINNER"),
         "groups": {"veg": "Vegetables", "fruit": "Fruit", "carb": "Grains & tubers (no fat)",
-                   "legume": "Legumes", "protein": "Animal protein (low fat)", "fat": "Oils & fats"},
+                   "legume": "Legumes", "protein": "Animal protein (low fat)", "fat": "Oils & fats",
+                   "dairy": "Dairy"},
         "equiv": "Your food exchanges (1 portion =)",
         "free": "unlimited",
         "menu": "SAMPLE MENU (one day)",
         "meals": {"breakfast": "BREAKFAST", "snack": "SNACK", "lunch": "LUNCH", "dinner": "DINNER"},
         "shop": "WEEKLY SHOPPING LIST",
-        "shop_cols": ("FOOD", "PORTION", "PORTIONS / WEEK", "BUY / WEEK", "NOTE"),
+        "shop_cols": ("FOOD", "PORTION", "PORT. / WEEK", "TO BUY", "NOTE"),
         "shop_note": ("Foods in the same group are split equally. "
-                      "Purchase weights are approximate (raw or with waste)."),
+                      "* Approximate purchase weight (raw or with waste)."),
         "flex": "FLEXIBLE TREATS",
         "flex_note": "On that day, skip the grains and oil of that meal.",
         "recs": "RECOMMENDATIONS",
@@ -184,13 +185,14 @@ def build_guide_pdf(plan: Plan, lang: str, alias: str | None, weeks: int,
 
     # ---------- Tabla de equivalentes por comida ----------
     split = distribute(plan.eq)
-    rows = [[lbl["groups"][g], _num(plan.eq[g])] + [_num(split[g][m]) for m in MEALS] for g in GROUP_ORDER]
+    rows = [[lbl["groups"][g], _num(plan.eq[g])] + [_num(split[g][m]) for m in MEALS]
+            for g in GROUP_ORDER if g in plan.eq]
     pdf.table(lbl["cols"], rows, (79, 30, 30, 30, 30, 30))
 
     # ---------- Equivalencias de los alimentos elegidos ----------
-    by_code = {f.code: f for cat in CATALOG.values() for f in cat}
+    by_code = _foods(plan.region)
     parts = []
-    for g in ("protein", "carb", "veg"):
+    for g in SELECTABLE:
         for c in plan.choices.get(g, []):
             f = by_code.get(c)
             if f:
@@ -215,13 +217,13 @@ def build_guide_pdf(plan: Plan, lang: str, alias: str | None, weeks: int,
     shop = shopping_list(plan, lang)
     pdf.table(lbl["shop_cols"],
               [[r.name, r.portion, _num(r.per_week) or "-", r.total, r.note] for r in shop],
-              (75, 35, 40, 40, 59), left_cols=(0, 4))
+              (68, 26, 34, 34, 87), left_cols=(0, 4))
     pdf.set_font("Helvetica", "I", 8)
     pdf.set_text_color(*GRAY)
     pdf.cell(0, 5, _safe(lbl["shop_note"]), new_x="LMARGIN", new_y="NEXT")
     pdf.set_text_color(0, 0, 0)
 
-    treats = [tr for tr in TREATS if tr.code in plan.choices.get("flex", [])]
+    treats = [by_code[c] for c in plan.choices.get("flex", []) if c in by_code]
     if treats:
         pdf.section(lbl["flex"])
         pdf.set_font("Helvetica", "", 9)

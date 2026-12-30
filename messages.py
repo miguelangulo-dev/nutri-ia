@@ -225,8 +225,8 @@ T: dict[str, dict[str, str]] = {
 
     # ----- Flexi-Menú -----
     "food_intro": {
-        "es": "🍽️ Ahora arma tu *Flexi-Menú*. Elige los alimentos que SÍ vas a comer. Toca una opción a la vez y al final *✅ Listo*.",
-        "en": "🍽️ Now build your *Flexi-Menu*. Pick the foods you WILL eat. Tap one at a time, then *✅ Done*.",
+        "es": "🍽️ Ahora arma tu *Flexi-Menú* en 7 pasos. Elige los alimentos que SÍ vas a comer, escribiendo sus números.",
+        "en": "🍽️ Now build your *Flexi-Menu* in 7 steps. Pick the foods you WILL eat by typing their numbers.",
     },
     "food_protein": {"es": "🥩 *Proteínas*", "en": "🥩 *Proteins*"},
     "food_carb": {"es": "🌾 *Carbohidratos y fibra*", "en": "🌾 *Carbs & fiber*"},
@@ -237,6 +237,17 @@ T: dict[str, dict[str, str]] = {
     "food_flex": {
         "es": "🍔🍻 *Gustos flexibles* (opcional, con moderación)",
         "en": "🍔🍻 *Flexible treats* (optional, in moderation)",
+    },
+    "food_fruit": {"es": "🍎 *Frutas*", "en": "🍎 *Fruit*"},
+    "food_fat": {"es": "🥑 *Grasas saludables*", "en": "🥑 *Healthy fats*"},
+    "food_dairy": {"es": "🥛 *Lácteos*", "en": "🥛 *Dairy*"},
+    "food_how": {
+        "es": "Escribe los números que quieras (ej. *37* o *3 7*). Cuando termines, escribe *0*.",
+        "en": "Type the numbers you want (e.g. *37* or *3 7*). When you're done, type *0*.",
+    },
+    "food_use_numbers": {
+        "es": "Usa solo números del 1 al 9, y *0* para seguir.",
+        "en": "Use only numbers 1 to 9, and *0* to continue.",
     },
     "food_chosen": {"es": "Elegidos: {items}", "en": "Chosen: {items}"},
     "row_done": {"es": "✅ Listo", "en": "✅ Done"},

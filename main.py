@@ -14,14 +14,15 @@ Arranque en Railway (Settings → Deploy → Custom Start Command):
   uvicorn main:app --host 0.0.0.0 --port $PORT
 """
 import json
+import re
 import logging
 import secrets
 import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
-from fastapi.responses import PlainTextResponse
-from sqlalchemy import select
+from fastapi.responses import PlainTextResponse, RedirectResponse
+from sqlalchemy import String, cast, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 import b2b
@@ -33,7 +34,7 @@ from crypto import pseudonymize_phone
 from database import get_session, init_db
 from feature_flags import b2b_enabled
 from messages import t
-from models import Professional, ProfessionalStatus, User
+from models import Payment, PaymentStatus, Professional, ProfessionalStatus, User
 from whatsapp import Inbound, Out, WhatsAppClient, parse_inbound, text, verify_signature
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -52,6 +53,27 @@ async def lifespan(app: FastAPI):
 
 # docs_url=None: no se publica la documentación automática en producción
 app = FastAPI(title="Nutri-IA", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.get("/p/{code}")
+async def short_payment_link(code: str):
+    """Enlace corto de pago: /p/XXXXXXXX → página de pago de Stripe."""
+    if not re.fullmatch(r"[0-9a-f]{%d}" % payments.SHORT_CODE_LEN, code):
+        raise HTTPException(status_code=404)
+    async with get_session() as session:
+        pay = await session.scalar(
+            select(Payment).where(cast(Payment.id, String).like(f"{code}%"))
+            .order_by(Payment.created_at.desc()).limit(1)
+        )
+        if pay is None:
+            raise HTTPException(status_code=404)
+        status, url = pay.status, pay.checkout_url
+    if status == PaymentStatus.PENDING:
+        return RedirectResponse(url, status_code=302)
+    if status == PaymentStatus.PAID:
+        return PlainTextResponse("Este pago ya se realizó. / This payment is already complete.")
+    return PlainTextResponse("Este enlace venció. Escribe al bot para recibir uno nuevo. / "
+                             "This link expired. Message the bot to get a new one.", status_code=410)
 
 
 @app.get("/health")
