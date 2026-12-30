@@ -60,7 +60,7 @@ L = {
                      "Una vez por semana, en WhatsApp, toca el botón Seguimiento y escribe tu peso, en ayunas y a la misma hora."),
         "footer": ("Orientación alimentaria educativa basada en El Plato del Bien Comer (NOM-043-SSA2-2012) "
                    "y el Sistema Mexicano de Alimentos Equivalentes. Depende 100 % de la veracidad de los datos "
-                   "capturados. No sustituye la consulta con un profesional de la salud."),
+                   "capturados. Los resultados dependen del seguimiento del usuario, no del documento en sí. No sustituye la consulta con un profesional de la salud."),
         "page": "Página",
     },
     "en": {
