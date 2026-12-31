@@ -150,11 +150,12 @@ async def pro_checkout_url(session: AsyncSession, pro: Professional) -> str:
         locale=_locale(pro.language),
         tax_id_collection={"enabled": True},
     )
-    session.add(Payment(
+        pay = Payment(
         id=uuid.uuid4(), kind=PaymentKind.PRO_SUBSCRIPTION, status=PaymentStatus.PENDING,
         professional_id=pro.id, stripe_session_id=session_id, checkout_url=url,
-    ))
-    return url
+    )
+    session.add(pay)
+    return short_link(pay)
 
 
 # ---------------------------------------------------------------------
